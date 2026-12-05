@@ -1,118 +1,59 @@
 #!/usr/bin/env python3
-"""Draw the 5 December 2026 world-news front page (1024x1024, deterministic).
+"""Draw a 1024x1024 newspaper front page summing up 5 December 2026.
 
-Pure Pillow, no network, no clock, no randomness: the same input always
-produces the same bytes. Run:  python3 build_image.py
-Writes entry.png next to this file.
-
-Design: a broadsheet front page. Masthead, then a red "FOUR SHOCKS IN ONE
-DAY" strip -- four small drawn scenes for the day's four hardest stories --
-then a world atlas strip with a red pin per story, then six continent
-columns of six dated stories each (36 total), then a footer.
+Layout, from top to bottom:
+  masthead -> four-shocks strip -> 36 stories in six continent columns
+  -> a small drawn world map with one red pin per story -> footer.
+Everything is drawn with Pillow; the bundled DejaVu fonts in fonts/ are
+used. The picture is fully deterministic: no randomness, no clock, no
+network, so two runs give byte-identical PNG files.
 """
 
+import math
 import os
-
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, "fonts")
+OUT = os.path.join(HERE, "entry.png")
 
 W, H = 1024, 1024
-PAPER = (251, 246, 233)      # warm newsprint
-INK = (16, 16, 16)
-RED = (165, 22, 22)
-NAVY = (22, 42, 82)
-GREY = (101, 95, 86)
-LAND = (214, 201, 176)
-LAND_EDGE = (118, 106, 86)
-RULE = (58, 53, 46)
-SHOCK_BG = (246, 228, 222)
+PAPER = (255, 255, 255)
+INK = (18, 18, 18)
+RED = (178, 0, 24)
+GREY = (110, 110, 110)
+MAP_BG = (220, 234, 245)
+LAND = (185, 198, 207)
+LAND_EDGE = (90, 107, 120)
+BAND = (236, 236, 236)
 
-# ---------------------------------------------------------------- stories
-# 36 real stories reported on Saturday 5 December 2026 (or carried in that
-# day's papers), six per continent. Sources: BBC, Reuters, AP, AFP, WSJ,
-# Al Jazeera, The Hindu, Cricbuzz.
-STORIES = {
-    "AFRICA": [
-        "224 feared dead as migrant boat capsizes off Mauritania",
-        "Senegal opens Youth Olympics, a first for Africa",
-        "South Africa seal Test series, 176-run win at Newlands",
-        "UN seeks $2.8bn to fight hunger in Horn of Africa",
-        "Proteas win ODI series, 123-run win in Gqeberha",
-        "Cape Town Sevens kick off at DHL Stadium",
-    ],
-    "ASIA": [
-        "Kim ends first state visit to China",
-        "India passes women's quota and delimitation bills",
-        "Three more tankers hit mines in the Strait of Hormuz",
-        "Rain floods Gaza displacement camps",
-        "Hong Kong court jails Abby Choi killers for life",
-        "Gukesh draws Game 9, Sindarov keeps chess lead",
-    ],
-    "EUROPE": [
-        "Russian missiles hit Kyiv for a fourth evening",
-        "Germany summons Russian envoy over embassy damage",
-        "Five killed in blast at Russia's Sarov nuclear centre",
-        "Norway ousts Nobel Peace chief, a first in 125 years",
-        "Spain's right wins, PP and Vox take 186 seats",
-        "Estonia shuts border with Russia for six months",
-    ],
-    "N. AMERICA": [
-        "Fort Hood shooter faces firing squad today, first since 1961",
-        "Supreme Court clears Fort Hood execution",
-        "Haiti forces retake ground from gangs in Port-au-Prince",
-        "US sheds 6,000 jobs; Bolton gets six months",
-        "Nvidia chief grilled: AI chips 'smuggled into China'",
-        "Trump lights National Christmas Tree",
-    ],
-    "S. AMERICA": [
-        "Gonzalez returns to Venezuela after two years in exile",
-        "Mercosur leaders gather in Montevideo amid tensions",
-        "Argentina's Falklands oil bid rejected 18-3 by tribunal",
-        "Paraguay ex-first lady charged in bank scandal",
-        "Hostages seized in Cartagena supermarket robbery",
-        "Pope Leo returns to 'second home' Chiclayo, Peru",
-    ],
-    "OCEANIA": [
-        "Pallister completes golden treble in Beijing",
-        "Teen sprinter breaks 60-year-old Australian 200m mark",
-        "Hawks steamroll Sydney Kings by 13 in NBL",
-        "Flames crush Perth Lynx by 24 in WNBL",
-        "Leishman hunts Niemann at Australian Open",
-        "Kyrgios set for comeback after drugs ban",
-    ],
-}
-ORDER = ["AFRICA", "ASIA", "EUROPE", "N. AMERICA", "S. AMERICA", "OCEANIA"]
+DATE = "5 Dec 2026"
+DAYLINE = "Saturday 5 December 2026"
 
-# The four shocks: (pictogram key, headline, deck line)
-SHOCKS = [
-    ("squad", "FIRING SQUAD AT FORT HOOD",
-     "First US military execution since 1961, today at 1 pm"),
-    ("missile", "MISSILES OVER KYIV",
-     "Ballistic strikes hit the capital for a fourth evening"),
-    ("mine", "MINES IN THE STRAIT OF HORMUZ",
-     "Three more tankers hit; the strait stays shut"),
-    ("coin", "BITCOIN UNDER $50,000",
-     "Two-year low as encryption fears rattle crypto"),
-]
 
-# ---------------------------------------------------------------- fonts
 def font(name, size):
     return ImageFont.truetype(os.path.join(FONTS, name), size)
 
 
-SERIF_B = lambda s: font("DejaVuSerif-Bold.ttf", s)
-SANS = lambda s: font("DejaVuSans.ttf", s)
-SANS_B = lambda s: font("DejaVuSans-Bold.ttf", s)
+SERIF_BIG = font("DejaVuSerif-Bold.ttf", 56)
+SANS_BOLD = font("DejaVuSans-Bold.ttf", 15)
+STRIP_TITLE = font("DejaVuSans-Bold.ttf", 21)
+PANEL_NAME = font("DejaVuSans-Bold.ttf", 13)
+PANEL_SUB = font("DejaVuSans.ttf", 11)
+COL_HEAD = font("DejaVuSans-Bold.ttf", 14)
+HEAD = font("DejaVuSans-Bold.ttf", 12)
+SUMMARY = font("DejaVuSans.ttf", 10)
+DATE_F = font("DejaVuSans.ttf", 9)
+MAP_LABEL = font("DejaVuSans-Bold.ttf", 11)
+FOOT = font("DejaVuSans.ttf", 11)
 
 
-def wrap(draw, text, fnt, max_w):
-    """Greedy word wrap to a pixel width; returns list of lines."""
+def wrap(text, fnt, max_w, draw):
+    """Greedy word wrap; returns a list of lines that fit max_w."""
     words = text.split()
     lines, cur = [], ""
     for word in words:
-        trial = (cur + " " + word).strip()
+        trial = word if not cur else cur + " " + word
         if draw.textlength(trial, font=fnt) <= max_w:
             cur = trial
         else:
@@ -124,226 +65,300 @@ def wrap(draw, text, fnt, max_w):
     return lines
 
 
-def draw_center(draw, cx, y, text, fnt, fill=INK):
-    draw.text((cx - draw.textlength(text, font=fnt) / 2, y), text, font=fnt, fill=fill)
+def one_line(text, fnt, max_w, draw):
+    """Shrink text to a single line, adding an ellipsis when it overflows."""
+    if draw.textlength(text, font=fnt) <= max_w:
+        return text
+    cut = text
+    while cut and draw.textlength(cut + "...", font=fnt) > max_w:
+        cut = cut[:-1]
+    return cut + "..."
 
 
-# ---------------------------------------------------------------- map
-# Rough continent outlines in (lon, lat); projected equirectangular into
-# the map box. Schematic on purpose: a newspaper atlas, not a survey map.
-CONTINENTS = {
-    "N. AMERICA": [(-168, 66), (-140, 70), (-125, 71), (-110, 68), (-95, 80),
-                    (-85, 70), (-75, 62), (-60, 47), (-70, 42), (-75, 35),
-                    (-80, 26), (-90, 21), (-97, 16), (-105, 20), (-115, 28),
-                    (-125, 40), (-140, 60), (-165, 60)],
-    "S. AMERICA": [(-80, 10), (-75, 5), (-60, 5), (-50, 0), (-35, -8),
-                    (-40, -20), (-48, -28), (-58, -35), (-65, -45), (-70, -55),
-                    (-73, -40), (-73, -20), (-80, -5)],
-    "EUROPE": [(-10, 36), (-5, 44), (0, 50), (5, 58), (10, 57), (18, 56),
-               (20, 60), (28, 71), (40, 68), (45, 60), (30, 55), (25, 45),
-               (20, 40), (12, 44), (3, 43), (-2, 37), (-9, 38)],
-    "AFRICA": [(-17, 15), (-10, 30), (0, 35), (10, 37), (20, 32), (32, 31),
-               (35, 28), (43, 12), (51, 11), (48, 0), (40, -10), (35, -20),
-               (32, -29), (25, -34), (18, -35), (15, -27), (12, -18),
-               (9, -1), (9, 4), (-8, 5), (-15, 11)],
-    "ASIA": [(40, 68), (55, 72), (70, 72), (90, 75), (110, 77), (130, 72),
-             (160, 70), (178, 66), (170, 60), (160, 55), (142, 50),
-             (140, 40), (130, 33), (122, 30), (110, 20), (105, 8),
-             (100, 8), (95, 15), (90, 22), (80, 15), (77, 8), (72, 20),
-             (65, 25), (58, 26), (52, 28), (48, 30), (43, 35), (40, 40)],
-    "OCEANIA": [(113, -22), (114, -30), (115, -35), (124, -33), (129, -32),
-                (132, -32), (137, -35), (140, -38), (145, -38), (150, -37),
-                (153, -32), (153, -27), (146, -19), (142, -11), (137, -12),
-                (132, -12), (126, -14), (122, -17), (114, -20)],
-}
-LABELS = {
-    "N. AMERICA": (-100, 52),
-    "S. AMERICA": (-60, -18),
-    "EUROPE": (10, 66),
-    "AFRICA": (20, 2),
-    "ASIA": (100, 54),
-    "OCEANIA": (135, -26),
-}
-# one red marker dot per story, at its approximate (lon, lat)
-MARKERS = {
-    "AFRICA": [(-17, 20), (32, 15), (18, -34), (40, 9), (26, -34), (18, -34)],
-    "ASIA": [(127, 40), (77, 21), (57, 26), (34, 31), (114, 22), (104, 1)],
-    "EUROPE": [(30, 50), (13, 52), (43, 55), (11, 60), (-4, 40), (24, 59)],
-    "N. AMERICA": [(-98, 31), (-77, 39), (-72, 19), (-77, 39), (-122, 37), (-77, 39)],
-    "S. AMERICA": [(-67, 10), (-56, -35), (-59, -52), (-57, -25), (-75, 10), (-77, -7)],
-    "OCEANIA": [(151, -34), (151, -34), (151, -34), (151, -34), (145, -38), (145, -38)],
-}
+def centred(draw, cx, y, text, fnt, fill):
+    draw.text((cx - draw.textlength(text, font=fnt) / 2, y), text,
+              font=fnt, fill=fill)
 
 
-def project(lon, lat, box):
-    x0, y0, x1, y1 = box
-    x = x0 + (lon + 170) / 360.0 * (x1 - x0)
-    y = y0 + (78 - lat) / 135.0 * (y1 - y0)
-    return (x, y)
+# ---------------------------------------------------------------- stories
+# (continent, headline, one-line summary, longitude, latitude)
+STORIES = [
+    # Africa
+    ("AFRICA", "Ethiopia votes to become a presidential system",
+     "Parliament backs a switch from the premiership.", 39, 9),
+    ("AFRICA", "UAE quits Sudan peace group",
+     "Abu Dhabi walks out as ceasefire efforts falter.", 30, 13),
+    ("AFRICA", "UN seeks $2.8bn for Horn of Africa hunger",
+     "Famine risk grows across the drought-hit region.", 46, 5),
+    ("AFRICA", "Senegal ruler forces budget by decree",
+     "IMF bailout worth $2.2bn now hangs in balance.", -17, 14.5),
+    ("AFRICA", "Jihadists press Sahel city assaults",
+     "JNIM raids reach urban heartlands, toll climbs.", 0, 17),
+    ("AFRICA", "Dakar Games leave Africa a legacy",
+     "First Olympic event on African soil ends in Senegal.", -17.4, 14.7),
+    # Asia
+    ("ASIA", "Kim Jong Un ends state visit to China",
+     "North Korea leader wraps up talks with Xi.", 116, 40),
+    ("ASIA", "ADB gives Bangladesh $350m for schools",
+     "Loan aims to lift education quality and access.", 90, 24),
+    ("ASIA", "Mall gunman kills pregnant woman in Thailand",
+     "A boy is hurt in the shooting, police say.", 100, 14),
+    ("ASIA", "Nepal flood victims still displaced",
+     "2,700 people homeless three months after floods.", 84, 28),
+    ("ASIA", "Duterte takes stand in impeachment trial",
+     "Philippine VP faces senators in Manila hearing.", 121, 14),
+    ("ASIA", "India passes women's quota and map bills",
+     "Rajya Sabha approves 33% of seats for women.", 77, 28),
+    # Europe
+    ("EUROPE", "Russian missiles strike Kyiv again",
+     "Two killed and 11 hurt in ballistic attack.", 30.5, 50.5),
+    ("EUROPE", "Blast kills five at Sarov nuclear centre",
+     "Explosion hits Russian weapons research site.", 43.3, 54.9),
+    ("EUROPE", "Moscow summons UK and French envoys",
+     "Row grows over a call transcript called fake.", 37.6, 55.7),
+    ("EUROPE", "Berlin summons envoy over Kyiv drone hit",
+     "German embassy damaged in Russian strike.", 13.4, 52.5),
+    ("EUROPE", "Merz has benign tumour cut from hand",
+     "German chancellor undergoes minor surgery.", 13.0, 52.0),
+    ("EUROPE", "Lagarde picked to lead World Economic Forum",
+     "ECB chief takes the top job from March.", 9.8, 46.8),
+    # North America
+    ("NORTH AMERICA", "Fort Hood gunman faces firing squad",
+     "Court clears first military execution in 65 years.", -97.8, 31.1),
+    ("NORTH AMERICA", "Bitcoin sinks below $50,000",
+     "Quantum fears wipe 13.6% off in a single day.", -74, 40.7),
+    ("NORTH AMERICA", "Nvidia delays results; stocks slide",
+     "US shares fall 1.5% as AI worries spread.", -121, 37.4),
+    ("NORTH AMERICA", "Canada hit by AI-driven data theft",
+     "125,000 export-control files stolen, Ottawa says.", -75.7, 45.4),
+    ("NORTH AMERICA", "Top US court weighs AR-15 bans",
+     "Justices hear challenge to assault-rifle limits.", -77, 38.9),
+    ("NORTH AMERICA", "Biggest wildlife crossing opens in LA",
+     "Bridge gives animals safe passage over freeway.", -118.2, 34.1),
+    # South America
+    ("SOUTH AMERICA", "Gonzalez returns to Venezuela from exile",
+     "Opposition winner ends 27 months abroad.", -66.9, 10.5),
+    ("SOUTH AMERICA", "Crowds cheer Gonzalez home in Caracas",
+     "Thousands greet him at Maiquetia airport.", -66.5, 10.3),
+    ("SOUTH AMERICA", "Indigenous remains return after 134 years",
+     "Six people taken to a Paris 'human zoo' go home.", -65, -17),
+    ("SOUTH AMERICA", "Falklands oil drilling block bid fails",
+     "Tribunal rejects Argentina's plea, 18 votes to 3.", -59, -51.7),
+    ("SOUTH AMERICA", "Paraguay ex-first lady charged in bank case",
+     "Prosecutors allege laundering in Ueno collapse.", -57.6, -25.3),
+    ("SOUTH AMERICA", "Gunmen seize Cartagena supermarket",
+     "Dozens held hostage after cash-truck raid fails.", -75.5, 10.4),
+    # Oceania
+    ("OCEANIA", "Papua riots kill at least 62",
+     "Violence spreads after dormitory arson in Kendari.", 141, -4),
+    ("OCEANIA", "Woolworths misled shoppers, court finds",
+     "Supermarket giant loses fake-discounts case.", 150.8, -33.8),
+    ("OCEANIA", "Woolworths hack hits 14m shoppers",
+     "Customer records exposed in major data breach.", 151.5, -34.1),
+    ("OCEANIA", "Sydney heat peaks at 41.7C",
+     "Power demand hits a record in the heatwave.", 151.2, -33.9),
+    ("OCEANIA", "Australia beats England by 33 runs",
+     "Hosts take the fourth T20 international.", 145, -37.8),
+    ("OCEANIA", "El Nino is strongest since records began",
+     "UN weather agency warns of heat into 2027.", -160, -5),
+]
+
+CONTINENTS = ["AFRICA", "ASIA", "EUROPE",
+              "NORTH AMERICA", "SOUTH AMERICA", "OCEANIA"]
+
+# Rough continent outlines in (longitude, latitude) pairs.
+OUTLINES = [
+    [(-168, 66), (-140, 70), (-120, 72), (-95, 80), (-80, 73), (-60, 62),
+     (-55, 47), (-70, 42), (-75, 35), (-80, 26), (-90, 21), (-97, 16),
+     (-105, 20), (-115, 28), (-125, 40), (-125, 49), (-140, 60), (-165, 60)],
+    [(-80, 10), (-60, 10), (-50, 0), (-35, -8), (-40, -20), (-50, -30),
+     (-58, -38), (-65, -45), (-70, -54), (-73, -40), (-75, -20), (-80, -5)],
+    [(-10, 36), (-9, 43), (-2, 48), (0, 51), (5, 53), (8, 57), (10, 59),
+     (18, 56), (21, 55), (24, 60), (28, 65), (20, 70), (12, 71), (5, 70),
+     (5, 62), (-5, 58), (-8, 52), (-10, 44)],
+    [(-17, 15), (-10, 30), (0, 36), (10, 37), (20, 32), (32, 31), (35, 28),
+     (40, 15), (43, 11), (48, 10), (51, 2), (40, -5), (40, -15), (35, -25),
+     (30, -35), (20, -35), (15, -27), (12, -18), (9, -2), (9, 4), (-8, 5),
+     (-15, 12)],
+    [(30, 70), (40, 68), (55, 70), (70, 72), (90, 75), (110, 76), (130, 72),
+     (160, 70), (178, 66), (170, 60), (160, 55), (142, 50), (140, 40),
+     (130, 33), (127, 35), (122, 30), (120, 22), (110, 20), (105, 10),
+     (100, 8), (95, 15), (90, 22), (80, 20), (75, 10), (70, 25), (60, 25),
+     (50, 28), (43, 12), (40, 15), (35, 28)],
+    [(113, -22), (114, -30), (115, -35), (124, -33), (129, -32), (132, -32),
+     (135, -35), (140, -38), (145, -38), (150, -37), (153, -32), (153, -27),
+     (150, -22), (146, -19), (142, -11), (140, -17), (136, -15), (135, -12),
+     (132, -11), (130, -13), (126, -14), (122, -17), (118, -20)],
+    [(166, -46), (168, -44), (172, -42), (174, -39), (177, -38), (178, -37),
+     (175, -40), (172, -43), (168, -45)],
+    [(138, -8), (141, -8), (143, -9), (146, -6), (147, -6), (145, -4),
+     (141, -3), (138, -5)],
+]
+
+# Map area in pixels, with a plain equirectangular projection.
+MAP = (24, 800, 1000, 944)
+
+# Small deterministic offsets (pixels) cycled across pins so that
+# stories in the same city stay individually visible on the map.
+PIN_NUDGES = [(0, 0), (7, 0), (-7, 0), (0, 7), (0, -7),
+              (7, 7), (-7, -7), (7, -7), (-7, 7)]
 
 
-# ---------------------------------------------------------------- shocks
-def draw_shock(d, box, key):
-    """Tiny drawn scene for one shock, inside box (x0, y0, x1, y1)."""
-    x0, y0, x1, y1 = box
-    cx = (x0 + x1) / 2
-    cy = (y0 + y1) / 2
-    if key == "squad":
-        # three rifle barrels aimed at a post, dawn sky
-        d.rectangle([x0, y0, x1, y1], fill=(232, 214, 196))
-        d.ellipse([cx - 26, cy - 26, cx + 26, cy + 26], outline=RED, width=3)
-        d.line([(cx - 26, cy), (cx + 26, cy)], fill=RED, width=2)
-        d.line([(cx, cy - 26), (cx, cy + 26)], fill=RED, width=2)
-        d.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=RED)
-        d.line([(x0 + 8, y1 - 8), (cx - 30, cy + 14)], fill=INK, width=3)
-        d.line([(x1 - 8, y1 - 8), (cx + 30, cy + 14)], fill=INK, width=3)
-    elif key == "missile":
-        # night sky, missile streaks over a skyline
-        d.rectangle([x0, y0, x1, y1], fill=(24, 32, 58))
-        for bx, bh in ((x0 + 10, 26), (x0 + 34, 40), (x0 + 62, 22), (x0 + 88, 34)):
-            d.rectangle([bx, y1 - bh, bx + 18, y1], fill=(70, 78, 110))
-        d.line([(x0 + 8, y0 + 14), (x1 - 30, y0 + 44)], fill=(255, 190, 80), width=3)
-        d.ellipse([x1 - 34, y0 + 40, x1 - 26, y0 + 48], fill=(255, 220, 120))
-        d.line([(x0 + 40, y0 + 8), (x1 - 10, y0 + 30)], fill=(255, 190, 80), width=2)
-        d.ellipse([x0 + 44, y0 + 44, x0 + 52, y0 + 52], fill=(255, 120, 60))
-    elif key == "mine":
-        # sea, spiked mine, tanker silhouette
-        d.rectangle([x0, y0, x1, y1], fill=(30, 64, 96))
-        d.line([(x0, y1 - 26), (x1, y1 - 26)], fill=(120, 170, 210), width=2)
-        d.rectangle([x0 + 12, y1 - 40, x1 - 12, y1 - 26], fill=(16, 16, 16))
-        d.rectangle([x0 + 46, y1 - 52, x0 + 58, y1 - 40], fill=(16, 16, 16))
-        d.ellipse([cx - 16, cy - 16, cx + 16, cy + 16], fill=INK)
-        for ang in range(0, 360, 45):
-            import math
-            a = math.radians(ang)
-            d.line([(cx + 16 * math.cos(a), cy + 16 * math.sin(a)),
-                    (cx + 26 * math.cos(a), cy + 26 * math.sin(a))],
-                   fill=INK, width=3)
-        d.ellipse([cx - 22, cy - 30, cx - 10, cy - 18], fill=(255, 200, 60))
-    else:  # coin
-        # plunging chart over a big B coin
-        d.rectangle([x0, y0, x1, y1], fill=(250, 238, 210))
-        d.ellipse([cx - 30, cy - 30, cx + 30, cy + 30], fill=(240, 178, 40),
-                  outline=(180, 120, 10), width=2)
-        draw_center(d, cx, cy - 22, "B", SANS_B(40), fill=(120, 78, 0))
-        pts = [(x0 + 6, y0 + 16), (x0 + 34, y0 + 24), (x0 + 62, y0 + 22),
-               (x0 + 90, y0 + 40), (x1 - 6, y0 + 56)]
-        d.line(pts, fill=RED, width=3)
-        d.ellipse([x1 - 12, y0 + 50, x1, y0 + 62], fill=RED)
+def project(lon, lat):
+    x0, y0, x1, y1 = MAP
+    px = x0 + (lon + 180.0) / 360.0 * (x1 - x0)
+    py = y1 - (lat + 60.0) / 145.0 * (y1 - y0)
+    return px, py
 
 
-# ---------------------------------------------------------------- draw
-def main():
+# ------------------------------------------------------------------- panels
+def panel_crosshair(draw, cx, top):
+    cy = top + 24
+    draw.ellipse([cx - 22, cy - 22, cx + 22, cy + 22],
+                 outline=(255, 255, 255), width=3)
+    draw.line([cx - 30, cy, cx + 30, cy], fill=(255, 255, 255), width=2)
+    draw.line([cx, cy - 30, cx, cy + 30], fill=(255, 255, 255), width=2)
+    draw.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=(255, 255, 255))
+
+
+def panel_missiles(draw, cx, top):
+    base = top + 48
+    heights = [18, 28, 14, 24]
+    bx = cx - 52
+    for h in heights:
+        draw.rectangle([bx, base - h, bx + 20, base], fill=(255, 255, 255))
+        bx += 27
+    for sx, sy in [(cx - 46, top + 2), (cx - 8, top - 2), (cx + 26, top + 6)]:
+        draw.line([sx, sy, sx + 34, sy + 30], fill=(255, 220, 220), width=3)
+        draw.ellipse([sx + 30, sy + 26, sx + 38, sy + 34],
+                     fill=(255, 255, 255))
+
+
+def panel_mine(draw, cx, top):
+    cy = top + 26
+    mx = cx - 40
+    for k in range(8):
+        a = k * math.pi / 4
+        x1 = mx + 14 * math.cos(a)
+        y1 = cy + 14 * math.sin(a)
+        x2 = mx + 23 * math.cos(a)
+        y2 = cy + 23 * math.sin(a)
+        draw.line([x1, y1, x2, y2], fill=(255, 255, 255), width=3)
+    draw.ellipse([mx - 14, cy - 14, mx + 14, cy + 14],
+                 fill=(255, 255, 255))
+    draw.ellipse([mx - 5, cy - 5, mx + 5, cy + 5], fill=RED)
+    hx = cx + 8
+    draw.polygon([(hx, top + 30), (hx + 72, top + 30), (hx + 62, top + 48),
+                  (hx + 8, top + 48)], fill=(255, 255, 255))
+    draw.rectangle([hx + 44, top + 18, hx + 58, top + 30],
+                   fill=(255, 255, 255))
+    draw.arc([hx - 6, top + 44, hx + 22, top + 52], 0, 180,
+             fill=(255, 255, 255), width=2)
+    draw.arc([hx + 40, top + 44, hx + 68, top + 52], 0, 180,
+             fill=(255, 255, 255), width=2)
+
+
+def panel_chart(draw, cx, top):
+    x0 = cx - 52
+    draw.line([x0, top + 6, x0, top + 50], fill=(255, 255, 255), width=2)
+    draw.line([x0, top + 50, x0 + 66, top + 50], fill=(255, 255, 255),
+              width=2)
+    pts = [(x0 + 4, top + 12), (x0 + 20, top + 18), (x0 + 34, top + 14),
+           (x0 + 48, top + 32), (x0 + 62, top + 46)]
+    draw.line(pts, fill=(255, 255, 255), width=3, joint="curve")
+    draw.ellipse([cx + 22, top + 2, cx + 50, top + 30],
+                 outline=(255, 255, 255), width=3)
+    centred(draw, cx + 36, top + 7, "$", PANEL_NAME, (255, 255, 255))
+
+
+SHOCKS = [
+    ("FORT HOOD", "Firing squad set for Saturday", panel_crosshair),
+    ("KYIV", "Ballistic missiles strike capital", panel_missiles),
+    ("HORMUZ", "Mines hit three tankers at sea", panel_mine),
+    ("BITCOIN", "Slides below $50,000 in a day", panel_chart),
+]
+
+
+# ------------------------------------------------------------------- build
+def build():
     img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    mx = 26  # side margin
-    right = W - mx
+    draw = ImageDraw.Draw(img)
 
-    # ---- masthead ------------------------------------------------------
-    d.text((mx, 10), "THE WORLD IN ONE DAY", font=SERIF_B(64), fill=INK)
-    d.line([(mx, 92), (right, 92)], fill=RULE, width=3)
-    d.line([(mx, 96), (right, 96)], fill=RULE, width=1)
-    small = SANS_B(14)
-    d.text((mx, 102), "SATURDAY 5 DECEMBER 2026", font=small, fill=INK)
-    mid = "36 STORIES  \u00b7  6 CONTINENTS  \u00b7  ONE FRONT PAGE"
-    draw_center(d, W // 2, 102, mid, small, fill=RED)
-    d.text((right - d.textlength("PRICE: ONE DAY", font=small), 102),
-           "PRICE: ONE DAY", font=small, fill=INK)
+    # Masthead
+    centred(draw, W // 2, 14, "THE WORLD IN ONE DAY", SERIF_BIG, INK)
+    centred(draw, W // 2, 88,
+            DAYLINE + "  |  36 STORIES FROM SIX CONTINENTS",
+            SANS_BOLD, INK)
+    draw.line([16, 114, W - 16, 114], fill=INK, width=3)
+    draw.line([16, 120, W - 16, 120], fill=INK, width=1)
 
-    # ---- four shocks strip --------------------------------------------
-    d.line([(mx, 128), (right, 128)], fill=RULE, width=1)
-    draw_center(d, W // 2, 134, "FOUR SHOCKS IN ONE DAY",
-                SANS_B(17), fill=RED)
-    pw = (right - mx - 3 * 10) // 4
-    py0, py1 = 158, 232
-    for i, (key, head, deck) in enumerate(SHOCKS):
-        x0 = mx + i * (pw + 10)
-        x1 = x0 + pw
-        draw_shock(d, (x0, py0, x1, py1), key)
-        d.rectangle([x0, py0, x1, py1], outline=RULE, width=1)
-        d.rectangle([x0, py1 + 4, x1, py1 + 4 + 52], fill=SHOCK_BG)
-        lines = wrap(d, head, SANS_B(13), x1 - x0 - 8)
-        y = py1 + 8
-        for line in lines:
-            draw_center(d, (x0 + x1) / 2, y, line, SANS_B(13), fill=INK)
-            y += 16
-        deck_lines = wrap(d, deck, SANS(11), x1 - x0 - 8)
-        for line in deck_lines:
-            draw_center(d, (x0 + x1) / 2, y, line, SANS(11), fill=GREY)
-            y += 13
+    # Four-shocks strip
+    draw.rectangle([16, 130, W - 16, 262], fill=RED)
+    centred(draw, W // 2, 138, "FOUR SHOCKS IN ONE DAY", STRIP_TITLE,
+            (255, 255, 255))
+    panel_w, gap = 240, 10
+    for i, (name, sub, painter) in enumerate(SHOCKS):
+        px = 16 + i * (panel_w + gap)
+        draw.rectangle([px, 168, px + panel_w, 254],
+                       outline=(255, 255, 255), width=1)
+        painter(draw, px + panel_w // 2, 172)
+        centred(draw, px + panel_w // 2, 226, name, PANEL_NAME,
+                (255, 255, 255))
+        centred(draw, px + panel_w // 2, 242, sub, PANEL_SUB,
+                (255, 255, 255))
 
-    # ---- world map -----------------------------------------------------
-    map_y0, map_y1 = 330, 470
-    d.line([(mx, map_y0 - 12), (right, map_y0 - 12)], fill=RULE, width=1)
-    draw_center(d, W // 2, map_y0 - 8,
-                "THE WORLD AT A GLANCE \u2014 EVERY STORY MARKED BY CONTINENT",
-                SANS_B(12), fill=INK)
-    box = (mx, map_y0 + 10, right, map_y1)
-    for lon in range(-150, 181, 30):
-        x = box[0] + (lon + 170) / 360.0 * (box[2] - box[0])
-        d.line([(x, box[1]), (x, box[3])], fill=(230, 222, 204), width=1)
-    for lat in (60, 30, 0, -30):
-        y = box[1] + (78 - lat) / 135.0 * (box[3] - box[1])
-        d.line([(box[0], y), (box[2], y)], fill=(230, 222, 204), width=1)
-    for name, poly in CONTINENTS.items():
-        pts = [project(lon, lat, box) for lon, lat in poly]
-        d.polygon(pts, fill=LAND, outline=LAND_EDGE)
-        if name == "OCEANIA":
-            nz = [project(lon, lat, box) for lon, lat in
-                  [(167, -35), (174, -37), (178, -38), (175, -41),
-                   (168, -46), (167, -45)]]
-            d.polygon(nz, fill=LAND, outline=LAND_EDGE)
-        for lon, lat in MARKERS[name]:
-            x, y = project(lon, lat, box)
-            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=RED)
-        lx, ly = project(*LABELS[name], box)
-        label = name
-        lw = d.textlength(label, font=SANS_B(12))
-        d.text((lx - lw / 2, ly - 18), label, font=SANS_B(12), fill=INK)
-        count = "6 STORIES"
-        cw = d.textlength(count, font=SANS_B(10))
-        d.text((lx - cw / 2, ly - 4), count, font=SANS_B(10), fill=RED)
+    # Continent columns
+    col_w, step = 158, 166
+    for i, cont in enumerate(CONTINENTS):
+        cx = 16 + i * step
+        draw.rectangle([cx, 276, cx + col_w, 302], fill=BAND)
+        centred(draw, cx + col_w // 2, 281, cont, COL_HEAD, INK)
+        draw.line([cx, 302, cx + col_w, 302], fill=INK, width=1)
+        rows = [s for s in STORIES if s[0] == cont]
+        y = 310
+        for _, headline, summary, _, _ in rows:
+            lines = wrap(headline, HEAD, col_w, draw)[:3]
+            for j, line in enumerate(lines):
+                draw.text((cx, y + j * 15), line, font=HEAD, fill=INK)
+            sy = y + len(lines) * 15 + 2
+            draw.text((cx, sy), one_line(summary, SUMMARY, col_w, draw),
+                      font=SUMMARY, fill=(60, 60, 60))
+            draw.text((cx, sy + 14), DATE, font=DATE_F, fill=GREY)
+            y += 76
 
-    # ---- six continent columns ----------------------------------------
-    col_y0 = 486
-    col_gap = 10
-    col_w = (right - mx - 5 * col_gap) // 6
-    head_f = SANS_B(14)
-    body_f = SANS(13)
-    num_f = SANS_B(13)
-    for i, name in enumerate(ORDER):
-        x0 = mx + i * (col_w + col_gap)
-        x1 = x0 + col_w
-        d.rectangle([x0, col_y0, x1, col_y0 + 28], fill=NAVY)
-        draw_center(d, (x0 + x1) // 2, col_y0 + 7, name, head_f, fill=(255, 255, 255))
-        y = col_y0 + 38
-        for n, story in enumerate(STORIES[name], 1):
-            d.text((x0, y), f"{n}.", font=num_f, fill=RED)
-            tx = x0 + 18
-            lines = wrap(d, story, body_f, x1 - tx - 2)
-            for line in lines:
-                d.text((tx, y), line, font=body_f, fill=INK)
-                y += 17
-            y += 9
-        if i < 5:
-            d.line([(x1 + col_gap // 2, col_y0), (x1 + col_gap // 2, y)],
-                   fill=(200, 190, 170), width=1)
+    # World map with one pin per story
+    x0, y0, x1, y1 = MAP
+    draw.rectangle([16, 780, W - 16, 948], fill=MAP_BG, outline=INK,
+                   width=1)
+    draw.text((x0, 784), "WHERE IT HAPPENED  -  ONE PIN PER STORY",
+              font=MAP_LABEL, fill=INK)
+    for outline in OUTLINES:
+        pts = [project(lon, lat) for lon, lat in outline]
+        draw.polygon(pts, fill=LAND, outline=LAND_EDGE)
+    for idx, (_, _, _, lon, lat) in enumerate(STORIES):
+        px, py = project(lon, lat)
+        # Nudge each pin a few pixels around its true spot so stories
+        # that share a city (Dakar, Sydney, Caracas, Berlin) do not
+        # stack exactly on top of each other and hide one another.
+        ox, oy = PIN_NUDGES[idx % len(PIN_NUDGES)]
+        draw.ellipse([px + ox - 5, py + oy - 5, px + ox + 5, py + oy + 5],
+                     fill=RED, outline=(255, 255, 255), width=1)
 
-    # ---- footer ---------------------------------------------------------
-    fy = 952
-    d.line([(mx, fy), (right, fy)], fill=RULE, width=2)
-    draw_center(d, W // 2, fy + 8,
-                "36 STORIES \u00b7 6 CONTINENTS \u00b7 ONE FRONT PAGE",
-                SANS_B(13), fill=INK)
-    draw_center(d, W // 2, fy + 27,
-                "All 36 stories reported on Saturday 5 December 2026  \u00b7  "
-                "Sources: BBC, Reuters, AP, AFP, WSJ",
-                SANS(11), fill=GREY)
+    # Footer
+    draw.line([16, 958, W - 16, 958], fill=INK, width=1)
+    centred(draw, W // 2, 968,
+            "Checked against reporting of " + DAYLINE +
+            "  |  All 36 stories dated " + DATE +
+            "  |  Drawn without photographs",
+            FOOT, INK)
+    centred(draw, W // 2, 988, "THE WORLD IN ONE DAY", SANS_BOLD, GREY)
 
-    out = os.path.join(HERE, "entry.png")
-    img.save(out, "PNG", optimize=True)
-    print(f"wrote {out} ({os.path.getsize(out)} bytes, {W}x{H})")
+    # Outer frame
+    draw.rectangle([2, 2, W - 3, H - 3], outline=INK, width=4)
+
+    img.save(OUT, format="PNG")
+    print("wrote", OUT, img.size)
 
 
 if __name__ == "__main__":
-    main()
+    build()

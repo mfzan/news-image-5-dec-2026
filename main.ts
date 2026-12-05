@@ -1,51 +1,62 @@
-// news-image-20261205 entrypoint (Node 22, standard library only).
+// Entry point for the news-image-20261205 make.fun entry.
 //
-// The front page is drawn ahead of time by build_image.py (pure Pillow, no
-// network, no clock: identical bytes on every run) and committed as
-// entry.png beside this file. This program only gates that file and places
-// it where the grader looks for it.
-//
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-//
-// The gate wants one whole PNG or JPEG, at most 1 MiB, 1024x1024 px, at
-// /output/entry.png, readable by the grader (uid 65534). Copying a fixed
-// file is trivially deterministic: two runs write the same bytes.
+// Runs the Python front-page renderer, checks the PNG it produces is
+// really 1024x1024, then copies it to /output/entry.png with mode 0644
+// so the make.fun runner can pick it up. Exits 0 on success and
+// non-zero with a message on stderr if anything goes wrong.
 
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-function fail(msg) {
-  throw new Error(msg);
+const here = dirname(fileURLToPath(import.meta.url));
+const script = join(here, "build_image.py");
+const localPng = join(here, "entry.png");
+const outDir = "/output";
+const outPng = join(outDir, "entry.png");
+
+function fail(message) {
+  console.error("main.ts: " + message);
+  process.exit(1);
 }
 
-const sourcePath = new URL("./entry.png", import.meta.url);
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const targetPath = join(outDir, "entry.png");
-
-const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const JPG_HEAD = Buffer.from([0xff, 0xd8, 0xff]);
-const MAX_BYTES = 1024 * 1024;
-
-const data = readFileSync(sourcePath);
-const isPng = data.subarray(0, 8).equals(PNG_HEAD);
-const isJpg = data.subarray(0, 3).equals(JPG_HEAD);
-if (!isPng && !isJpg) fail("entry.png is neither PNG nor JPEG (bad magic bytes)");
-if (data.length > MAX_BYTES) {
-  fail(`entry.png is ${data.length} bytes, over the 1 MiB gate`);
+if (!existsSync(script)) {
+  fail("build_image.py not found next to main.ts");
 }
-if (isPng) {
-  const w = data.readUInt32BE(16); // PNG width lives in IHDR at bytes 16..20
-  const h = data.readUInt32BE(20); // height at bytes 20..24
-  if (w !== 1024 || h !== 1024) fail(`entry.png is ${w}x${h}, expected 1024x1024`);
+
+const run = spawnSync("python3", [script], { cwd: here, stdio: "inherit" });
+if (run.error) {
+  fail("could not start python3: " + run.error.message);
+}
+if (run.status !== 0) {
+  fail("build_image.py exited with status " + run.status);
+}
+
+if (!existsSync(localPng)) {
+  fail("entry.png was not produced by build_image.py");
+}
+
+// Validate the PNG header: width and height are big-endian uint32s at
+// bytes 16 and 20 of the IHDR chunk.
+const header = readFileSync(localPng, { start: 0, end: 24 });
+if (header.length < 24 || header.toString("ascii", 1, 4) !== "PNG") {
+  fail("entry.png is not a PNG file");
+}
+const width = header.readUInt32BE(16);
+const height = header.readUInt32BE(20);
+if (width !== 1024 || height !== 1024) {
+  fail("entry.png is " + width + "x" + height + ", expected 1024x1024");
 }
 
 mkdirSync(outDir, { recursive: true });
-copyFileSync(sourcePath, targetPath);
-// The FILE gets 0644. The output directory itself is never chmodded:
-// the grader owns it and changing its mode breaks the run.
-chmodSync(targetPath, 0o644);
-const landed = statSync(targetPath).size;
-if (landed !== data.length) {
-  fail(`copy to ${targetPath} did not land intact (${landed} vs ${data.length} bytes)`);
-}
-console.log(`wrote ${targetPath} (${landed} bytes, ${isPng ? "PNG" : "JPEG"}, 1024x1024)`);
+copyFileSync(localPng, outPng);
+chmodSync(outPng, 0o644);
+
+console.log("entry.png (" + width + "x" + height + ") copied to " + outPng);
